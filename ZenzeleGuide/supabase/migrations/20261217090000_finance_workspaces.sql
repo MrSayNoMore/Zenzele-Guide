@@ -1,6 +1,16 @@
 -- Zenzele Guide financial workspaces. Every financial record belongs to one
 -- workspace; RLS never relies on a client-supplied user or tenant id.
 
+-- Kept here as well as the original application migration so this financial
+-- module can bootstrap a new Supabase project on its own.
+CREATE OR REPLACE FUNCTION public.update_updated_at_column()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$;
+
 CREATE TYPE public.workspace_kind AS ENUM ('personal', 'business', 'organisation');
 CREATE TYPE public.workspace_member_role AS ENUM ('owner', 'admin', 'finance', 'approver', 'member', 'viewer');
 CREATE TYPE public.invoice_status AS ENUM ('draft', 'sent', 'partially_paid', 'paid', 'overdue', 'void');
