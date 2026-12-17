@@ -74,18 +74,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Zenzele Guide — Find your path after matric" },
+      { title: "Zenzele Guide — Know where your money stands" },
       {
         name: "description",
         content:
-          "Free decision engine for South African students: APS matching, NSFAS eligibility, bursaries, and TVET pathways — personalised and explainable.",
+          "A modern financial management platform for people, businesses and organisations.",
       },
       { name: "author", content: "Zenzele Guide" },
       { property: "og:title", content: "Zenzele Guide" },
       {
         property: "og:description",
         content:
-          "Find the universities, bursaries, and TVET programmes you actually qualify for.",
+          "Financial clarity for your personal, business and organisation workspaces.",
       },
       { property: "og:type", content: "website" },
       { property: "og:image", content: "https://zenzeleguide.co.za/og.png" },
@@ -94,14 +94,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:image:alt", content: "Zenzele Guide — Do it yourself, but not alone." },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:image", content: "https://zenzeleguide.co.za/og.png" },
-      { name: "theme-color", content: "#085041" },
+      { name: "theme-color", content: "#142537" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;0,9..144,900;1,9..144,600&family=Hanken+Grotesk:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap",
       },
       {
         rel: "stylesheet",
