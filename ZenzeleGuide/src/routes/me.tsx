@@ -1,455 +1,67 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  BookOpen,
-  Bookmark,
-  ExternalLink,
-  GraduationCap,
-  Loader2,
-  Pencil,
-  ShieldCheck,
-  Trash2,
-  Wallet,
-} from "lucide-react";
-import { SiteHeader } from "@/components/site/site-header";
-import { SiteFooter } from "@/components/site/site-footer";
-import { signOut, useAuth, useIsAdmin } from "@/hooks/use-auth";
+import { Building2, ChevronRight, CircleDollarSign, Landmark, Loader2, LogOut, Plus, ShieldCheck, UsersRound } from "lucide-react";
+import { useState } from "react";
+import { Logo } from "@/components/site/logo";
+import { signOut, useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
-import { CAREER_STAGES, careerStageLabel } from "@/lib/career";
-import {
-  deleteMyResult,
-  listMyResults,
-  listMySavedItems,
-  toggleSavedItem,
-} from "@/lib/journey.functions";
 
 export const Route = createFileRoute("/me")({
-  head: () => ({
-    meta: [{ title: "My Zenzele — Zenzele Guide" }, { name: "robots", content: "noindex" }],
-  }),
-  component: MyZenzele,
+  head: () => ({ meta: [{ title: "Workspaces — Zenzele Guide" }, { name: "robots", content: "noindex" }] }),
+  component: WorkspaceHub,
 });
 
-const JOURNEYS: Record<string, { label: string; Icon: typeof GraduationCap; to: string }> = {
-  grade_12: { label: "University matches", Icon: GraduationCap, to: "/journey/grade-12" },
-  nsfas: { label: "NSFAS check", Icon: ShieldCheck, to: "/journey/nsfas" },
-  bursary: { label: "Bursary matches", Icon: Wallet, to: "/journey/bursary" },
-  tvet: { label: "TVET matches", Icon: BookOpen, to: "/journey/tvet" },
+type WorkspaceKind = "personal" | "business" | "organisation";
+type Workspace = { id: string; kind: WorkspaceKind; name: string; currency_code: string; created_at: string };
+type FinanceClient = {
+  from: (table: "workspaces") => { select: (columns: string) => { order: (column: string, options: { ascending: boolean }) => Promise<{ data: Workspace[] | null; error: Error | null }> } };
+  rpc: (name: "create_workspace", params: { _kind: WorkspaceKind; _name: string }) => Promise<{ data: Workspace | null; error: Error | null }>;
 };
+const finance = supabase as unknown as FinanceClient;
 
-const KIND_LABEL: Record<string, string> = {
-  course: "Courses",
-  bursary: "Bursaries",
-  tvet_program: "TVET programmes",
-};
+const workspaceOptions: Array<{ kind: WorkspaceKind; title: string; body: string; Icon: typeof Landmark }> = [
+  { kind: "personal", title: "Personal", body: "Budgets, bills, commitments and savings goals.", Icon: Landmark },
+  { kind: "business", title: "Business", body: "Invoices, customers, expenses and cash flow.", Icon: Building2 },
+  { kind: "organisation", title: "Organisation", body: "Funding, projects, approvals and reporting.", Icon: UsersRound },
+];
 
-function MyZenzele() {
+function WorkspaceHub() {
   const { user, loading } = useAuth();
-
-  return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <SiteHeader />
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10 sm:px-6 md:py-14">
-        {loading ? (
-          <div className="flex justify-center py-24">
-            <Loader2 className="h-6 w-6 animate-spin text-primary" />
-          </div>
-        ) : user ? (
-          <Account email={user.email ?? ""} />
-        ) : (
-          <SignedOut />
-        )}
-      </main>
-      <SiteFooter />
-    </div>
-  );
-}
-
-function SignedOut() {
-  return (
-    <div className="mx-auto max-w-md rounded-xl border border-border bg-card p-8 text-center">
-      <Bookmark className="mx-auto h-8 w-8 text-primary" />
-      <h1 className="mt-4 text-2xl font-semibold">Keep everything in one place</h1>
-      <p className="mt-3 text-muted-foreground">
-        Sign in to see your saved results and your shortlist of courses, bursaries, and TVET
-        programmes. Everything you did on this device before signing in comes with you.
-      </p>
-      <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
-        <Link
-          to="/auth"
-          search={{ redirect: "/me", mode: "signup" }}
-          className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
-        >
-          Create a free account
-        </Link>
-        <Link
-          to="/auth"
-          search={{ redirect: "/me", mode: undefined }}
-          className="inline-flex h-11 items-center justify-center rounded-md border border-border px-5 text-sm font-semibold hover:bg-muted"
-        >
-          Sign in
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function Account({ email }: { email: string }) {
   const queryClient = useQueryClient();
-
-  const results = useQuery({ queryKey: ["my-results"], queryFn: () => listMyResults() });
-  const saved = useQuery({ queryKey: ["my-saved"], queryFn: () => listMySavedItems() });
-
-  const removeResult = useMutation({
-    mutationFn: (resultId: string) => deleteMyResult({ data: { resultId } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["my-results"] }),
-  });
-  const unsave = useMutation({
-    mutationFn: (item: { kind: "course" | "bursary" | "tvet_program"; refId: string }) =>
-      toggleSavedItem({ data: item }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["my-saved"] });
-      queryClient.invalidateQueries({ queryKey: ["my-saved-ids"] });
-    },
-  });
-
-  const groups = (saved.data ?? []).reduce<Record<string, NonNullable<typeof saved.data>>>(
-    (acc, item) => {
-      (acc[item.kind] ??= []).push(item);
-      return acc;
-    },
-    {},
-  );
-
-  return (
-    <>
-      <div className="flex flex-col gap-4 border-b border-border pb-8 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-[0.14em] text-primary">
-            Your account
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">My Zenzele</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Signed in as {email}</p>
-        </div>
-        <button
-          onClick={() => signOut().then(() => (window.location.href = "/"))}
-          className="self-start rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted sm:self-auto"
-        >
-          Sign out
-        </button>
-      </div>
-
-      <AdminShortcut />
-      <ProfileCard />
-
-      {/* Results */}
-      <section className="mt-10">
-        <h2 className="font-sans text-lg font-semibold text-foreground">Saved results</h2>
-        {results.isLoading ? (
-          <Loader2 className="mt-6 h-5 w-5 animate-spin text-primary" />
-        ) : results.error ? (
-          <p className="mt-4 text-sm text-destructive">
-            We couldn't load your results. Please refresh.
-          </p>
-        ) : !results.data?.length ? (
-          <div className="mt-4 rounded-lg border border-dashed border-border p-6">
-            <p className="text-muted-foreground">
-              No saved results yet. Run a check and it'll be kept here automatically while you're
-              signed in.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {Object.entries(JOURNEYS).map(([key, j]) => (
-                <a
-                  key={key}
-                  href={j.to}
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-3 text-sm hover:border-primary/40 hover:bg-muted"
-                >
-                  <j.Icon className="h-4 w-4 text-primary" />
-                  {j.label.replace(" matches", "").replace(" check", "")}
-                </a>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <ul className="mt-4 divide-y divide-border rounded-lg border border-border bg-card">
-            {results.data.map((r) => {
-              const j = JOURNEYS[r.journey] ?? JOURNEYS.grade_12;
-              return (
-                <li key={r.id} className="flex items-center gap-4 p-4">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted text-[var(--brand-umhlaba)]">
-                    <j.Icon className="h-5 w-5" />
-                  </span>
-                  <a href={`/results/${r.share_slug}`} className="group min-w-0 flex-1">
-                    <p className="font-medium text-foreground group-hover:text-primary">
-                      {j.label}
-                    </p>
-                    <p className="truncate text-sm text-muted-foreground">
-                      {r.summary} ·{" "}
-                      {new Date(r.created_at).toLocaleDateString("en-ZA", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </p>
-                  </a>
-                  <button
-                    onClick={() => removeResult.mutate(r.id)}
-                    disabled={removeResult.isPending}
-                    className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-destructive"
-                    aria-label="Remove this result"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                  <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      {/* Shortlist */}
-      <section className="mt-12">
-        <h2 className="font-sans text-lg font-semibold text-foreground">Shortlist</h2>
-        {saved.isLoading ? (
-          <Loader2 className="mt-6 h-5 w-5 animate-spin text-primary" />
-        ) : !saved.data?.length ? (
-          <p className="mt-4 rounded-lg border border-dashed border-border p-6 text-muted-foreground">
-            Nothing shortlisted yet. Tap the <Bookmark className="inline h-4 w-4 align-[-2px]" /> on
-            any course, bursary, or TVET programme in your results to keep it here.
-          </p>
-        ) : (
-          <div className="mt-4 space-y-8">
-            {Object.entries(groups).map(([kind, items]) => (
-              <div key={kind}>
-                <h3 className="font-sans text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                  {KIND_LABEL[kind] ?? kind}
-                </h3>
-                <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {items.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex items-start gap-3 rounded-lg border border-border bg-card p-4"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium text-foreground">{item.title}</p>
-                        {item.subtitle && (
-                          <p className="text-sm text-muted-foreground">{item.subtitle}</p>
-                        )}
-                        {item.url && (
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-                          >
-                            Apply / learn more <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => unsave.mutate({ kind: item.kind, refId: item.ref_id })}
-                        disabled={unsave.isPending}
-                        className="rounded-md p-1.5 text-primary hover:bg-muted"
-                        aria-label="Remove from shortlist"
-                      >
-                        <Bookmark className="h-4 w-4 fill-current" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-    </>
-  );
-}
-
-type Profile = { first_name: string | null; last_name: string | null; career_stage: string | null };
-
-/** Name, surname and career stage; editable so earlier sign-ups can fill them in. */
-function ProfileCard() {
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-  const profile = useQuery({
-    queryKey: ["my-profile", user?.id],
+  const [creating, setCreating] = useState<WorkspaceKind | null>(null);
+  const [name, setName] = useState("");
+  const workspaces = useQuery({
+    queryKey: ["workspaces", user?.id],
     enabled: !!user,
-    queryFn: async (): Promise<Profile | null> => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("first_name, last_name, career_stage")
-        .eq("id", user!.id)
-        .maybeSingle();
+    queryFn: async () => {
+      const { data, error } = await finance.from("workspaces").select("id, kind, name, currency_code, created_at").order("created_at", { ascending: true });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const create = useMutation({
+    mutationFn: async () => {
+      if (!creating || !name.trim()) throw new Error("Enter a name for this workspace.");
+      const { data, error } = await finance.rpc("create_workspace", { _kind: creating, _name: name.trim() });
       if (error) throw error;
       return data;
     },
+    onSuccess: () => { setCreating(null); setName(""); queryClient.invalidateQueries({ queryKey: ["workspaces"] }); },
   });
 
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<Profile>({ first_name: "", last_name: "", career_stage: "" });
-  const incomplete =
-    !!profile.data &&
-    (!profile.data.first_name || !profile.data.last_name || !profile.data.career_stage);
+  if (loading) return <LoadingPage />;
+  if (!user) { window.location.assign("/auth"); return <LoadingPage />; }
 
-  useEffect(() => {
-    if (profile.data) {
-      setForm({
-        first_name: profile.data.first_name ?? "",
-        last_name: profile.data.last_name ?? "",
-        career_stage: profile.data.career_stage ?? "",
-      });
-    }
-  }, [profile.data]);
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const first = (form.first_name ?? "").trim();
-      const last = (form.last_name ?? "").trim();
-      if (!first || !last || !form.career_stage)
-        throw new Error("Please fill in all three fields.");
-      const { error } = await supabase
-        .from("profiles")
-        .update({
-          first_name: first,
-          last_name: last,
-          career_stage: form.career_stage,
-          display_name: `${first} ${last}`,
-        })
-        .eq("id", user!.id);
-      if (error) throw new Error("Could not save your details. Please try again.");
-      // Keep auth metadata in step so emails greet people by name.
-      await supabase.auth.updateUser({
-        data: {
-          first_name: first,
-          last_name: last,
-          full_name: `${first} ${last}`,
-          career_stage: form.career_stage,
-        },
-      });
-    },
-    onSuccess: () => {
-      setEditing(false);
-      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
-    },
-  });
-
-  if (!user || profile.isLoading) return null;
-  const showForm = editing || incomplete;
-
-  return (
-    <section className="mt-10 rounded-lg border border-border bg-card p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="font-sans text-lg font-semibold text-foreground">Your details</h2>
-          {!showForm && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {profile.data?.first_name} {profile.data?.last_name}
-              {careerStageLabel(profile.data?.career_stage) &&
-                ` · ${careerStageLabel(profile.data?.career_stage)}`}
-            </p>
-          )}
-          {incomplete && !editing && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Add your name and where you are, so we can tailor your guidance.
-            </p>
-          )}
-        </div>
-        {!showForm && (
-          <button
-            onClick={() => setEditing(true)}
-            className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-primary hover:bg-muted"
-          >
-            <Pencil className="h-3.5 w-3.5" /> Edit
-          </button>
-        )}
-      </div>
-
-      {showForm && (
-        <form
-          className="mt-4 grid gap-3 sm:grid-cols-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save.mutate();
-          }}
-        >
-          <input
-            aria-label="Name"
-            placeholder="Name"
-            autoComplete="given-name"
-            maxLength={60}
-            value={form.first_name ?? ""}
-            onChange={(e) => setForm({ ...form, first_name: e.target.value })}
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <input
-            aria-label="Surname"
-            placeholder="Surname"
-            autoComplete="family-name"
-            maxLength={60}
-            value={form.last_name ?? ""}
-            onChange={(e) => setForm({ ...form, last_name: e.target.value })}
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <select
-            aria-label="Where are you right now?"
-            value={form.career_stage ?? ""}
-            onChange={(e) => setForm({ ...form, career_stage: e.target.value })}
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="" disabled>
-              Where are you right now?
-            </option>
-            {CAREER_STAGES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-          <div className="flex items-center gap-3 sm:col-span-3">
-            <button
-              type="submit"
-              disabled={save.isPending}
-              className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-            >
-              {save.isPending ? "Saving…" : "Save details"}
-            </button>
-            {editing && !incomplete && (
-              <button
-                type="button"
-                onClick={() => setEditing(false)}
-                className="text-sm text-muted-foreground hover:text-foreground"
-              >
-                Cancel
-              </button>
-            )}
-            {save.isError && (
-              <p className="text-sm text-destructive">{(save.error as Error).message}</p>
-            )}
-          </div>
-        </form>
-      )}
-    </section>
-  );
+  return <div className="min-h-screen bg-muted">
+    <header className="border-b border-border bg-white"><div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between px-5 lg:px-8"><a href="/"><Logo /></a><div className="flex items-center gap-3"><span className="hidden text-sm text-muted-foreground sm:block">{user.email}</span><button onClick={() => signOut().then(() => window.location.assign("/"))} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-semibold text-secondary hover:bg-muted"><LogOut className="h-4 w-4"/> Sign out</button></div></div></header>
+    <main className="mx-auto max-w-7xl px-5 py-10 lg:px-8"><div className="flex flex-col gap-5 border-b border-border pb-8 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-sm font-bold uppercase tracking-[.14em] text-primary">Your workspaces</p><h1 className="mt-2 text-3xl font-extrabold">Choose where you want to work.</h1><p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">Each workspace keeps its data, people and permissions completely separate.</p></div><button onClick={() => setCreating("personal")} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-sm font-bold text-white hover:bg-primary/90"><Plus className="h-4 w-4"/> New workspace</button></div>
+      {workspaces.isLoading ? <div className="flex justify-center py-24"><Loader2 className="h-6 w-6 animate-spin text-primary"/></div> : workspaces.isError ? <p className="mt-8 rounded-lg bg-destructive/10 p-4 text-sm text-destructive">We could not load your workspaces. Please refresh and try again.</p> : workspaces.data?.length ? <WorkspaceList workspaces={workspaces.data} onAdd={() => setCreating("personal")} /> : <EmptyState onCreate={setCreating} />}
+    </main>
+    {creating && <CreateWorkspace kind={creating} name={name} setName={setName} onClose={() => { setCreating(null); setName(""); }} onSubmit={() => create.mutate()} pending={create.isPending} error={create.error instanceof Error ? create.error.message : null} />}
+  </div>;
 }
 
-/** Staff see a way into the admin panel; learners never see this. */
-function AdminShortcut() {
-  const { isAdmin } = useIsAdmin();
-  if (!isAdmin) return null;
-  return (
-    <Link
-      to="/admin/dashboard"
-      className="mt-8 flex items-center justify-between gap-4 rounded-lg bg-[var(--brand-umhlaba)] p-5 text-white hover:opacity-95"
-    >
-      <span>
-        <span className="block font-semibold">Admin panel</span>
-        <span className="block text-sm text-white/75">Manage universities, courses, bursaries and subjects.</span>
-      </span>
-      <ArrowRight className="h-5 w-5 shrink-0" />
-    </Link>
-  );
-}
+function WorkspaceList({ workspaces, onAdd }: { workspaces: Workspace[]; onAdd: () => void }) { return <section className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">{workspaces.map((space) => { const option = workspaceOptions.find((item) => item.kind === space.kind)!; return <a href="#overview" key={space.id} className="group rounded-xl border border-border bg-white p-6 transition hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-lg hover:shadow-[#142537]/5"><div className="flex items-start justify-between"><span className="flex h-11 w-11 items-center justify-center rounded-lg bg-muted text-primary"><option.Icon className="h-5 w-5"/></span><ChevronRight className="h-5 w-5 text-muted-foreground transition group-hover:translate-x-1 group-hover:text-primary"/></div><p className="mt-8 text-xs font-bold uppercase tracking-[.14em] text-primary">{option.title}</p><h2 className="mt-2 text-xl font-bold">{space.name}</h2><p className="mt-2 text-sm text-muted-foreground">{space.currency_code} · Financial workspace</p></a>; })}<button onClick={onAdd} className="flex min-h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-white p-6 text-center transition hover:border-primary hover:bg-primary/5"><Plus className="h-5 w-5 text-primary"/><span className="mt-3 text-sm font-bold text-secondary">Add another workspace</span><span className="mt-1 text-xs text-muted-foreground">Personal, business or organisation</span></button></section>; }
+function EmptyState({ onCreate }: { onCreate: (kind: WorkspaceKind) => void }) { return <section className="mt-10"><div className="max-w-2xl"><h2 className="text-2xl font-extrabold">Start with the workspace that fits today.</h2><p className="mt-3 leading-7 text-muted-foreground">You can add more later without combining personal and business financial records.</p></div><div className="mt-7 grid gap-4 md:grid-cols-3">{workspaceOptions.map(({ kind, title, body, Icon }) => <button key={kind} onClick={() => onCreate(kind)} className="group rounded-xl border border-border bg-white p-6 text-left transition hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-lg hover:shadow-[#142537]/5"><span className="flex h-11 w-11 items-center justify-center rounded-lg bg-muted text-primary"><Icon className="h-5 w-5"/></span><h3 className="mt-7 text-lg font-bold">{title}</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">{body}</p><span className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-primary">Create workspace <ChevronRight className="h-4 w-4"/></span></button>)}</div><div className="mt-8 flex gap-3 rounded-xl border border-border bg-white p-5"><ShieldCheck className="h-5 w-5 shrink-0 text-primary"/><p className="text-sm leading-6 text-muted-foreground">Workspaces are isolated by default. You choose who can access a business or organisation workspace and what they can do in it.</p></div></section>; }
+function CreateWorkspace({ kind, name, setName, onClose, onSubmit, pending, error }: { kind: WorkspaceKind; name: string; setName: (value: string) => void; onClose: () => void; onSubmit: () => void; pending: boolean; error: string | null }) { const option = workspaceOptions.find((item) => item.kind === kind)!; return <div role="dialog" aria-modal="true" aria-labelledby="workspace-title" className="fixed inset-0 z-50 grid place-items-center bg-secondary/60 p-5"><form onSubmit={(event) => { event.preventDefault(); onSubmit(); }} className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"><p className="text-sm font-bold uppercase tracking-[.14em] text-primary">New {option.title} workspace</p><h2 id="workspace-title" className="mt-2 text-2xl font-extrabold">Give it a clear name.</h2><p className="mt-3 text-sm leading-6 text-muted-foreground">{option.body}</p><label className="mt-6 block text-sm font-semibold">Workspace name<input autoFocus required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder={kind === "personal" ? "e.g. My personal finances" : kind === "business" ? "e.g. Mahlangu Studio" : "e.g. Siyakhula Trust"} className="mt-2 w-full rounded-lg border border-border px-3 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"/></label>{error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}<div className="mt-7 flex justify-end gap-3"><button type="button" onClick={onClose} className="rounded-lg px-4 py-2.5 text-sm font-bold text-secondary hover:bg-muted">Cancel</button><button disabled={pending} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">{pending && <Loader2 className="h-4 w-4 animate-spin"/>} Create workspace</button></div></form></div>; }
+function LoadingPage() { return <div className="grid min-h-screen place-items-center bg-muted"><Loader2 className="h-7 w-7 animate-spin text-primary"/></div>; }
